@@ -6,8 +6,8 @@ Loja headless (React + API REST) publicada na AWS com back-end serverless orient
 
 | Item | Link |
 |---|---|
-| Repositório GitHub | _(preencher com o link do repositório)_ |
-| URL pública da loja | _(https://d3mgrzolh6bz8t.cloudfront.net/#/)_ |
+| Repositório GitHub | https://github.com/mhenriquelima/tem-quase-tudo-aws |
+| URL pública da loja | https://d3mgrzolh6bz8t.cloudfront.net/#/ |
 | Diagrama de arquitetura | [docs/arquitetura.png](docs/arquitetura.png) (versão vetorial: [docs/arquitetura.svg](docs/arquitetura.svg)) |
 | README | este arquivo (endpoints da API em [api/README.md](api/README.md)) |
 
