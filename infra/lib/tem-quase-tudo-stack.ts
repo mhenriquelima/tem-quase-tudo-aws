@@ -7,6 +7,7 @@ import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
@@ -25,6 +26,8 @@ export interface TemQuaseTudoProps extends cdk.StackProps {
   seedDemo: boolean;
   frontend: 'cloudfront' | 's3' | 'externo';
   corsOrigemExterna?: string;
+  modeloTexto?: string;
+  modeloEmbedding?: string;
 }
 
 const API_DIR = path.join(__dirname, '../../api');
@@ -97,6 +100,7 @@ export class TemQuaseTudoStack extends cdk.Stack {
     };
     const filaPagamento = novaFila('Pagamento');
     const filaNotificacao = novaFila('Notificacao');
+    const filaEnriquecimento = novaFila('Enriquecimento');
 
     new events.Rule(this, 'RegraPedidoCriadoPagamento', {
       eventBus: bus,
@@ -110,6 +114,12 @@ export class TemQuaseTudoStack extends cdk.Stack {
         detailType: ['PedidoCriado', 'PagamentoAprovado', 'PedidoCancelado', 'PedidoStatusAtualizado'],
       },
       targets: [new targets.SqsQueue(filaNotificacao)],
+    });
+
+    new events.Rule(this, 'RegraProdutoEnriquecimento', {
+      eventBus: bus,
+      eventPattern: { source: ['tem-quase-tudo.catalogo'], detailType: ['ProdutoCriado', 'ProdutoAtualizado'] },
+      targets: [new targets.SqsQueue(filaEnriquecimento)],
     });
 
     // ---------- Lambdas ----------
@@ -129,6 +139,17 @@ export class TemQuaseTudoStack extends cdk.Stack {
     const pagamentoFn = fn('PagamentoFn', 'pagamento.js', 55);
     const notificacaoFn = fn('NotificacaoFn', 'notificacao.js', 30);
     const seedFn = fn('SeedFn', 'seed.js', 120);
+    const enriquecimentoFn = fn('EnriquecimentoFn', 'enriquecimento.js', 55);
+
+    const permissaoBedrock = new iam.PolicyStatement({
+      actions: ['bedrock:InvokeModel'],
+      resources: ['arn:aws:bedrock:*::foundation-model/*', `arn:aws:bedrock:*:${this.account}:inference-profile/*`],
+    });
+    for (const f of [enriquecimentoFn]) {
+      f.addToRolePolicy(permissaoBedrock);
+      if (props.modeloTexto) f.addEnvironment('BEDROCK_MODELO_TEXTO', props.modeloTexto);
+      if (props.modeloEmbedding) f.addEnvironment('BEDROCK_MODELO_EMBEDDING', props.modeloEmbedding);
+    }
 
     const liga = (f: lambda.Function, chaves: (keyof typeof todasTabelas)[]) =>
       chaves.forEach((k) => {
@@ -138,6 +159,7 @@ export class TemQuaseTudoStack extends cdk.Stack {
 
     liga(apiFn, Object.keys(todasTabelas) as (keyof typeof todasTabelas)[]);
     liga(pagamentoFn, ['TBL_PEDIDOS']);
+    liga(enriquecimentoFn, ['TBL_PRODUTOS', 'TBL_CATEGORIAS']);
     liga(seedFn, ['TBL_USUARIOS', 'TBL_CATEGORIAS', 'TBL_PRODUTOS', 'TBL_CONTADORES']);
 
     for (const f of [apiFn, pagamentoFn]) {
@@ -156,6 +178,9 @@ export class TemQuaseTudoStack extends cdk.Stack {
 
     pagamentoFn.addEventSource(new SqsEventSource(filaPagamento, { batchSize: 5, reportBatchItemFailures: true }));
     notificacaoFn.addEventSource(new SqsEventSource(filaNotificacao, { batchSize: 5, reportBatchItemFailures: true }));
+    enriquecimentoFn.addEventSource(
+      new SqsEventSource(filaEnriquecimento, { batchSize: 1, maxConcurrency: 2, reportBatchItemFailures: true }),
+    );
 
     // ---------- Front: S3 privado + CloudFront (planos B: S3 website ou hospedagem externa) ----------
     let siteBucket: s3.Bucket | undefined;

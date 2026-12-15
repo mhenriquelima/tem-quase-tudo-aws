@@ -9,6 +9,7 @@ const peRoutes = require('./routes/pedido');
 const catRoutes = require('./routes/categorias');
 const carRoute = require('./routes/carrinho');
 const uRoutes = require('./routes/auth');
+const iaRoutes = require('./routes/ia');
 const errHandler = require('./middlewares/errHandler');
 const corpoDaLambda = require('./middlewares/corpo');
 
@@ -31,6 +32,7 @@ app.use('/api/pedido', peRoutes)
 app.use('/api/categorias', catRoutes);
 app.use('/api/carrinho', carRoute);
 app.use('/api/users', uRoutes);
+app.use('/api/ia', iaRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ erro: 'Rota não encontrada' });

@@ -15,4 +15,6 @@ new TemQuaseTudoStack(app, 'TemQuaseTudoStack', {
   seedDemo: ctx('seedDemo') !== 'false',
   frontend: (['s3', 'externo'].includes(ctx('frontend')) ? ctx('frontend') : 'cloudfront') as 'cloudfront' | 's3' | 'externo',
   corsOrigemExterna: ctx('corsOrigin'),
+  modeloTexto: ctx('modeloTexto'),
+  modeloEmbedding: ctx('modeloEmbedding'),
 });

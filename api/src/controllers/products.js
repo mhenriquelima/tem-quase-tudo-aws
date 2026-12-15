@@ -1,4 +1,13 @@
 const pModel = require ('../models/products');
+const { publicar, SOURCE_CATALOGO } = require('../events/publisher');
+
+const CAMPOS_SEMANTICOS = ['nome', 'descricao', 'categoria_id'];
+
+async function avisarSeMudouTexto(produto, campos) {
+  if (CAMPOS_SEMANTICOS.some((c) => campos?.[c] !== undefined)) {
+    await publicar('ProdutoAtualizado', { produto_id: produto.id }, SOURCE_CATALOGO);
+  }
+}
 
 async function index(req, res, next) {
     try {
@@ -27,6 +36,7 @@ async function show(req, res, next) {
 async function store(req, res, next) {
   try {
     const novoProduto = await pModel.criar(req.body);
+    await publicar('ProdutoCriado', { produto_id: novoProduto.id }, SOURCE_CATALOGO);
     res.status(201).json(novoProduto);
   } catch (err) {
     next(err);
@@ -37,6 +47,7 @@ async function update(req, res, next) {
   try {
     const produtoAtualizado = await pModel.atualizar(req.params.id, req.body);
     if (!produtoAtualizado) return res.status(404).json({ erro: 'Produto não encontrado' });
+    await avisarSeMudouTexto(produtoAtualizado, req.body);
     res.json(produtoAtualizado);
   } catch (err) {
     next(err);
@@ -47,6 +58,7 @@ async function patch(req, res, next) {
   try {
     const produtoAtualizado = await pModel.atualizar(req.params.id, req.body);
     if (!produtoAtualizado) return res.status(404).json({ erro: 'Produto não encontrado' });
+    await avisarSeMudouTexto(produtoAtualizado, req.body);
     res.json(produtoAtualizado);
   } catch (err) {
     next(err);
