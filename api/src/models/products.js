@@ -158,4 +158,4 @@ async function listarComEmbedding() {
   return scanTudo(T.produtos);
 }
 
-module.exports = { listarTodos, buscarPorId, criar, atualizar, remover, salvarEnriquecimento, listarComEmbedding };
+module.exports = { listarTodos, buscarPorId, criar, atualizar, remover, salvarEnriquecimento, listarComEmbedding, normalizar };

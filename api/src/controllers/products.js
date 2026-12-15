@@ -1,5 +1,6 @@
 const pModel = require ('../models/products');
 const { publicar, SOURCE_CATALOGO } = require('../events/publisher');
+const { buscaSemantica } = require('../ai/busca');
 
 const CAMPOS_SEMANTICOS = ['nome', 'descricao', 'categoria_id'];
 
@@ -17,6 +18,21 @@ async function index(req, res, next) {
         const categoria_id = Number.parseInt(req.query.categoria_id, 10) || undefined;
         const produtos = await pModel.listarTodos({ pagina, limite, busca, categoria_id });
         res.json(produtos)
+    } catch (err) {
+        next(err);
+    }
+};
+
+async function semantica(req, res, next) {
+    try {
+        const q = req.query.q?.trim();
+        if (!q || q.length < 2 || q.length > 200) {
+            return res.status(400).json({ erro: 'Informe q com 2 a 200 caracteres' });
+        }
+        const limite = Math.min(Number.parseInt(req.query.limit ?? '12', 10) || 12, 30);
+        const categoria_id = Number.parseInt(req.query.categoria_id, 10) || undefined;
+        const itens = await buscaSemantica(q, { limite, categoria_id });
+        res.json({ consulta: q, itens });
     } catch (err) {
         next(err);
     }
@@ -75,4 +91,4 @@ async function destroy(req, res, next) {
   }
 };
 
-module.exports = { index, show, store, update, patch, destroy };
+module.exports = { index, semantica, show, store, update, patch, destroy };

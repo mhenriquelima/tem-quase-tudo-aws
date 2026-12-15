@@ -145,7 +145,7 @@ export class TemQuaseTudoStack extends cdk.Stack {
       actions: ['bedrock:InvokeModel'],
       resources: ['arn:aws:bedrock:*::foundation-model/*', `arn:aws:bedrock:*:${this.account}:inference-profile/*`],
     });
-    for (const f of [enriquecimentoFn]) {
+    for (const f of [enriquecimentoFn, apiFn]) {
       f.addToRolePolicy(permissaoBedrock);
       if (props.modeloTexto) f.addEnvironment('BEDROCK_MODELO_TEXTO', props.modeloTexto);
       if (props.modeloEmbedding) f.addEnvironment('BEDROCK_MODELO_EMBEDDING', props.modeloEmbedding);
