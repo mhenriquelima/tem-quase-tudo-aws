@@ -26,7 +26,8 @@ Loja headless (React + API REST) publicada na AWS com back-end serverless orient
 | `web/` | Front React 19 + Vite + Tailwind (SPA estática, `HashRouter`) |
 | `api/` | API Express rodando em Lambda + handlers de eventos (pagamento, notificação) e de seed |
 | `infra/` | Stack CDK (`TemQuaseTudoStack`) com todos os recursos |
-| `docs/` | Diagrama de arquitetura (PNG e SVG) |
+| `docs/` | Diagramas de arquitetura (PNG, SVG e Mermaid da parte de IA) e relatório de avaliação |
+| `avaliacao/` | Casos de teste e script que mede enriquecimento, busca semântica e assistente |
 
 ## Arquitetura
 
@@ -106,6 +107,8 @@ aws secretsmanager get-secret-value --secret-id <AdminSecretArn> --query SecretS
 | `adminEmail` | E-mail do admin (padrão `admin@temquasetudo.com`) |
 | `seedDemo=false` | Não cria categorias e produtos de exemplo (o admin é criado de qualquer forma) |
 | `frontend=s3` | Plano B: S3 website público em HTTP, sem CloudFront |
+| `modeloTexto` | ID do modelo/perfil de inferência do Bedrock usado no enriquecimento e no assistente (padrão `us.anthropic.claude-haiku-4-5-20251001-v1:0`) |
+| `modeloEmbedding` | ID do modelo de embeddings (padrão `amazon.titan-embed-text-v2:0`) |
 | `frontend=externo` | Plano B: não cria o front; use com `corsOrigin=https://seu-front` (aceita várias origens separadas por vírgula) |
 
 A API só aceita requisições do navegador vindas de `http://localhost:5173`, da URL da loja e das origens informadas em `corsOrigin`.
@@ -163,9 +166,47 @@ npm run dev
 
 Abra `http://localhost:5173`. Sem `BUS_NAME`, a publicação de eventos é ignorada localmente, então os pedidos ficam em `pendente` (o pagamento assíncrono só existe na AWS).
 
+## Desafio 2 - IA no catálogo e na busca
+
+Sobre a mesma loja foram adicionadas três capacidades com Amazon Bedrock. Diagrama detalhado em [docs/arquitetura-ia.md](docs/arquitetura-ia.md).
+
+| Capacidade | Como funciona |
+|---|---|
+| **Enriquecimento do catálogo** | Criar ou editar um produto publica `ProdutoCriado`/`ProdutoAtualizado` no EventBridge, que alimenta uma fila SQS e a Lambda `EnriquecimentoFn`. Ela pede ao Claude descrição, tags, usos e público (sem inventar especificações) e gera o embedding com o Titan Text Embeddings v2. O resultado é gravado no próprio item do produto. |
+| **Busca semântica** | `GET /api/produtos/busca-semantica?q=...` gera o embedding da consulta e ordena os produtos por similaridade de cosseno. No front, a opção "Busca inteligente (IA)" vem ligada por padrão. |
+| **Assistente RAG** | `POST /api/ia/assistente` recupera os 5 trechos mais próximos (produtos + políticas da loja), monta o contexto com preço e estoque atuais e pede ao Claude uma resposta que só use esse contexto e cite as fontes. |
+
+### Pré-requisitos do Bedrock
+
+- Região com os modelos disponíveis (a stack usa `us-east-1`).
+- Acesso aos modelos Claude e Titan Embeddings na conta. Se a primeira chamada retornar `AccessDeniedException`, abra o Playground do Bedrock no console, teste o modelo uma vez e confira as permissões da conta.
+- Para usar outro modelo: `npx cdk deploy -c modeloTexto=us.anthropic.claude-haiku-5-5`.
+
+### Depois do deploy
+
+1. Entre como admin (segredo `AdminSecretArn`) e clique em **Reindexar IA** em `/admin/produtos`, ou chame `POST /api/ia/reindexar` com o token do admin. Isso indexa as políticas da loja e enfileira os produtos do seed para enriquecimento.
+2. Aguarde alguns minutos (a fila processa 2 produtos por vez para respeitar a cota do Bedrock). Acompanhe pelos logs da `EnriquecimentoFn` e pela DLQ da fila.
+3. Produtos criados ou editados depois disso são enriquecidos automaticamente.
+
+### Avaliação
+
+```bash
+API_URL=https://<id>.execute-api.us-east-1.amazonaws.com/api node avaliacao/avaliar.js
+```
+
+O script gera `avaliacao/resultados.md` com hit@5, recall@5 e MRR (palavra-chave vs semântica), cobertura do enriquecimento, acerto do assistente e latência. Os números alimentam o [relatório](docs/relatorio-avaliacao.md). Testes offline: `cd api && npm test` e `node --test avaliacao/metricas.test.js`.
+
+### Limitações da parte de IA
+
+- Os vetores ficam no DynamoDB e a similaridade é calculada na Lambda com cache de 60 s. Funciona bem para centenas de produtos; para milhares, trocar por um índice vetorial (S3 Vectors ou OpenSearch).
+- A busca semântica sempre devolve os mais próximos, mesmo para consultas sem sentido. Use `BUSCA_SCORE_MINIMO` depois de calibrar com a avaliação.
+- O assistente é público e chama o Bedrock. O API Gateway limita a 10 req/s (burst 20) para controlar custo.
+- Perguntas que exigem somar ou comparar o catálogo inteiro ("qual o mais barato?") dependem de o produto estar entre os 5 recuperados.
+- A loja não tem política de frete ou troca; o assistente deve admitir que não sabe, e isso é testado na avaliação.
+
 ## Custos e limpeza
 
-Estimativa para uso de demonstração: menos de US$ 1/mês. Lambda, API Gateway, DynamoDB on-demand, SQS, SNS, EventBridge, S3 e CloudFront costumam ficar em centavos (ou no free tier) nesse volume. O custo fixo são os 2 segredos do Secrets Manager (US$ 0,40 cada). Confira na Calculadora de Preços da AWS.
+Estimativa para uso de demonstração: menos de US$ 1/mês. Lambda, API Gateway, DynamoDB on-demand, SQS, SNS, EventBridge, S3 e CloudFront costumam ficar em centavos (ou no free tier) nesse volume. O custo fixo são os 2 segredos do Secrets Manager (US$ 0,40 cada). As chamadas ao Bedrock (enriquecimento, embeddings, busca e assistente) são cobradas por token; para esse volume ficam em centavos, mas confira os preços dos modelos escolhidos. Confira na Calculadora de Preços da AWS.
 
 Para remover tudo: `cd infra && npx cdk destroy`. Atenção: as tabelas do DynamoDB e o bucket do front são apagados junto com a stack, então os dados da loja se perdem.
 
