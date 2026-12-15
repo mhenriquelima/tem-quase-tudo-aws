@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { listarProdutos } from '../api/products';
+import { buscarSemantico } from '../api/ia';
 import { listarCategorias } from '../api/categorias';
 import { adicionarItem } from '../api/carrinho';
 import { useAuth } from '../context/AuthContext';
@@ -46,6 +47,7 @@ export default function Produtos() {
   const [textoBusca, setTextoBusca] = useState('');
   const [busca, setBusca] = useState('');
   const [categoriaId, setCategoriaId] = useState('');
+  const [inteligente, setInteligente] = useState(true);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState('');
   const [adicionando, setAdicionando] = useState(null);
@@ -67,7 +69,10 @@ export default function Produtos() {
   function carregar() {
     setCarregando(true);
     setErro('');
-    listarProdutos(page, 12, { busca: busca || undefined, categoria_id: categoriaId || undefined })
+    const requisicao = inteligente && busca
+      ? buscarSemantico(busca, 12, categoriaId || undefined)
+      : listarProdutos(page, 12, { busca: busca || undefined, categoria_id: categoriaId || undefined });
+    requisicao
       .then((data) => {
         setProdutos(data.itens ?? data.dados ?? data);
         setTotalPaginas(data.totalPaginas ?? 1);
@@ -76,7 +81,7 @@ export default function Produtos() {
       .finally(() => setCarregando(false));
   }
 
-  useEffect(() => { carregar(); }, [page, busca, categoriaId]);
+  useEffect(() => { carregar(); }, [page, busca, categoriaId, inteligente]);
 
   function handleCategoria(valor) {
     setPage(1);
@@ -107,13 +112,17 @@ export default function Produtos() {
             <SearchIcon className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2 text-stone-400" />
             <input
               type="search"
-              placeholder="Buscar produtos pelo nome..."
+              placeholder={inteligente ? 'Descreva o que procura, ex.: presente para quem gosta de café' : 'Buscar produtos pelo nome...'}
               aria-label="Buscar produtos"
               value={textoBusca}
               onChange={(e) => setTextoBusca(e.target.value)}
               className="w-full rounded-xl border-0 bg-white py-3 pl-11 pr-4 text-stone-800 shadow-md outline-none placeholder:text-stone-400 focus:ring-4 focus:ring-white/40"
             />
           </div>
+          <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-sm text-white/90">
+            <input type="checkbox" checked={inteligente} onChange={(e) => { setPage(1); setInteligente(e.target.checked); }} />
+            Busca inteligente (IA)
+          </label>
         </div>
       </section>
 
@@ -157,6 +166,7 @@ export default function Produtos() {
                     <Link to={`/produtos/${p.id}`} className="font-semibold leading-snug text-stone-800 hover:text-brand-dark">
                       {p.nome}
                     </Link>
+                    {p.ia?.tags?.length > 0 && <p className="mt-1 text-xs text-stone-500">{p.ia.tags.slice(0, 3).join(' · ')}</p>}
                     <p className="mt-1 text-xl font-extrabold text-brand-dark">{formatarPreco(p.preco)}</p>
                     {p.estoque === 0 && <span className="mt-1 text-xs font-medium text-red-600">Esgotado</span>}
                     {p.estoque > 0 && p.estoque <= 5 && (

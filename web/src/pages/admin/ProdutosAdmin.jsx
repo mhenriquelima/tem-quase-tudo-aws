@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { listarProdutos, criarProduto, atualizarProduto, excluirProduto } from '../../api/products';
 import { listarCategorias } from '../../api/categorias';
+import { reindexarIA } from '../../api/ia';
 import { useToast } from '../../components/Toast';
 import { Alerta, Carregando, ErroCarregamento } from '../../components/Feedback';
 import { formatarPreco, mensagemDeErro } from '../../utils/formatar';
@@ -17,6 +18,15 @@ export default function ProdutosAdmin() {
   const [carregando, setCarregando] = useState(true);
   const [erroCarregamento, setErroCarregamento] = useState('');
   const toast = useToast();
+
+  async function handleReindexar() {
+    try {
+      const r = await reindexarIA();
+      toast.sucesso(`${r.produtos_enfileirados} produtos enviados para enriquecimento`);
+    } catch (err) {
+      toast.erro(mensagemDeErro(err, 'Não foi possível reindexar'));
+    }
+  }
 
   function carregarInicial() {
     setCarregando(true);
@@ -101,7 +111,10 @@ export default function ProdutosAdmin() {
 
   return (
     <div className="container-page max-w-4xl!">
-      <h1 className="titulo-pagina mb-6">Administrar produtos</h1>
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <h1 className="titulo-pagina">Administrar produtos</h1>
+        <button type="button" onClick={handleReindexar} className="btn-outline">Reindexar IA</button>
+      </div>
 
       <form onSubmit={handleSubmit} className="card mb-8 grid gap-4 p-5 sm:grid-cols-2 sm:p-6">
         <h2 className="text-lg font-bold text-stone-800 sm:col-span-2">

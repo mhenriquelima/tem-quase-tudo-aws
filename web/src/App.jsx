@@ -6,6 +6,7 @@ import PrivateRoute from './routes/PrivateRoute';
 import AdminRoute from './routes/AdminRoute';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
+import Assistente from './components/Assistente';
 import Login from './pages/Login';
 import Registro from './pages/Registro';
 import Produtos from './pages/Produtos';
@@ -44,6 +45,7 @@ export default function App() {
               </Routes>
             </main>
             <Footer />
+            <Assistente />
           </div>
         </ToastProvider>
       </AuthProvider>
