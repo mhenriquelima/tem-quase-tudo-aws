@@ -70,8 +70,9 @@ export class TemQuaseTudoStack extends cdk.Stack {
       { nome: 'usuario-index', pk: { name: 'usuario_id', type: NUM }, sk: { name: 'criado_em', type: STR } },
     ]);
     const contadores = tabela('Contadores', { name: 'nome', type: STR });
+    const conhecimento = tabela('Conhecimento', { name: 'id', type: STR });
 
-    const todasTabelas = { TBL_USUARIOS: usuarios, TBL_CATEGORIAS: categorias, TBL_PRODUTOS: produtos, TBL_CARRINHOS: carrinhos, TBL_PEDIDOS: pedidos, TBL_CONTADORES: contadores };
+    const todasTabelas = { TBL_USUARIOS: usuarios, TBL_CATEGORIAS: categorias, TBL_PRODUTOS: produtos, TBL_CARRINHOS: carrinhos, TBL_PEDIDOS: pedidos, TBL_CONTADORES: contadores, TBL_CONHECIMENTO: conhecimento };
 
     // ---------- Segredos ----------
     const jwtSecret = new secrets.Secret(this, 'JwtSecret', {
@@ -237,6 +238,10 @@ export class TemQuaseTudoStack extends cdk.Stack {
       integration: new HttpLambdaIntegration('ApiIntegration', apiFn),
     });
     apiFn.addEnvironment('CORS_ORIGIN', origens.join(','));
+
+    // assistente e busca chamam o Bedrock (custo por requisição): limita a taxa para evitar abuso
+    const estagio = httpApi.defaultStage?.node.defaultChild as apigw.CfnStage;
+    estagio.defaultRouteSettings = { throttlingRateLimit: 10, throttlingBurstLimit: 20 };
 
     if (siteBucket) {
       new s3deploy.BucketDeployment(this, 'DeploySite', {

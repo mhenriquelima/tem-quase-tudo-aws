@@ -1,17 +1,26 @@
 const produtos = require('../models/products');
+const categorias = require('../models/categorias');
+const conhecimento = require('../models/conhecimento');
 
 const TTL_MS = 60_000;
-let cache = { em: 0, itens: null };
+const caches = new Map();
 
-async function carregarProdutos() {
-  if (cache.itens && Date.now() - cache.em < TTL_MS) return cache.itens;
-  const itens = (await produtos.listarComEmbedding()).filter((p) => Array.isArray(p.embedding) && p.embedding.length);
-  cache = { em: Date.now(), itens };
-  return itens;
+async function comCache(chave, carregar) {
+  const c = caches.get(chave);
+  if (c && Date.now() - c.em < TTL_MS) return c.valor;
+  const valor = await carregar();
+  caches.set(chave, { em: Date.now(), valor });
+  return valor;
 }
+
+const comVetor = (itens) => itens.filter((i) => Array.isArray(i.embedding) && i.embedding.length);
+
+const carregarProdutos = () => comCache('produtos', async () => comVetor(await produtos.listarComEmbedding()));
+const carregarConhecimento = () => comCache('conhecimento', async () => comVetor(await conhecimento.listar()));
+const carregarCategorias = () => comCache('categorias', () => categorias.listarTodas());
 
 function invalidarCache() {
-  cache = { em: 0, itens: null };
+  caches.clear();
 }
 
-module.exports = { carregarProdutos, invalidarCache };
+module.exports = { carregarProdutos, carregarConhecimento, carregarCategorias, invalidarCache };

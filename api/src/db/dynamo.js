@@ -35,6 +35,7 @@ const T = {
   carrinhos: process.env.TBL_CARRINHOS || 'tqt-carrinhos',
   pedidos: process.env.TBL_PEDIDOS || 'tqt-pedidos',
   contadores: process.env.TBL_CONTADORES || 'tqt-contadores',
+  conhecimento: process.env.TBL_CONHECIMENTO || 'tqt-conhecimento',
 };
 
 function idValido(valor) {
