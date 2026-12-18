@@ -174,6 +174,7 @@ Sobre a mesma loja foram adicionadas três capacidades com Amazon Bedrock. Diagr
 |---|---|
 | **Enriquecimento do catálogo** | Criar ou editar um produto publica `ProdutoCriado`/`ProdutoAtualizado` no EventBridge, que alimenta uma fila SQS e a Lambda `EnriquecimentoFn`. Ela pede ao Claude descrição, tags, usos e público (sem inventar especificações) e gera o embedding com o Titan Text Embeddings v2. O resultado é gravado no próprio item do produto. |
 | **Busca semântica** | `GET /api/produtos/busca-semantica?q=...` gera o embedding da consulta e ordena os produtos por similaridade de cosseno. No front, a opção "Busca inteligente (IA)" vem ligada por padrão. |
+| **GEO (catálogo para agentes de IA)** | Cada produto vira uma página estática `/p/<id>.html` com JSON-LD `schema.org/Product`, e a loja publica `sitemap.xml`, `llms.txt` e `robots.txt`. Detalhes em [docs/geo.md](docs/geo.md). |
 | **Assistente RAG** | `POST /api/ia/assistente` recupera os 5 trechos mais próximos (produtos + políticas da loja), monta o contexto com preço e estoque atuais e pede ao Claude uma resposta que só use esse contexto e cite as fontes. |
 
 ### Pré-requisitos do Bedrock

@@ -163,7 +163,7 @@ export class TemQuaseTudoStack extends cdk.Stack {
     liga(enriquecimentoFn, ['TBL_PRODUTOS', 'TBL_CATEGORIAS']);
     liga(seedFn, ['TBL_USUARIOS', 'TBL_CATEGORIAS', 'TBL_PRODUTOS', 'TBL_CONTADORES']);
 
-    for (const f of [apiFn, pagamentoFn]) {
+    for (const f of [apiFn, pagamentoFn, enriquecimentoFn]) {
       f.addEnvironment('BUS_NAME', bus.eventBusName);
       bus.grantPutEventsTo(f);
     }
@@ -213,15 +213,54 @@ export class TemQuaseTudoStack extends cdk.Stack {
         removalPolicy: cdk.RemovalPolicy.DESTROY,
         autoDeleteObjects: true,
       });
+      const origemSite = origins.S3BucketOrigin.withOriginAccessControl(siteBucket);
+      // páginas GEO mudam quando o catálogo muda: cache curto evita depender de invalidação
+      const cacheGeo = new cloudfront.CachePolicy(this, 'GeoCache', {
+        defaultTtl: cdk.Duration.minutes(5),
+        minTtl: cdk.Duration.seconds(0),
+        maxTtl: cdk.Duration.hours(1),
+        enableAcceptEncodingGzip: true,
+        enableAcceptEncodingBrotli: true,
+      });
+      const comportamentoGeo = {
+        origin: origemSite,
+        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        cachePolicy: cacheGeo,
+      };
       cdn = new cloudfront.Distribution(this, 'Cdn', {
         defaultRootObject: 'index.html',
         defaultBehavior: {
-          origin: origins.S3BucketOrigin.withOriginAccessControl(siteBucket),
+          origin: origemSite,
           viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        },
+        additionalBehaviors: {
+          '/p/*': comportamentoGeo,
+          '/sitemap.xml': comportamentoGeo,
+          '/llms.txt': comportamentoGeo,
+          '/robots.txt': comportamentoGeo,
         },
       });
       lojaUrl = `https://${cdn.distributionDomainName}`;
       origens.push(lojaUrl);
+    }
+
+    // ---------- GEO: páginas de produto estáticas para agentes de IA ----------
+    if (siteBucket && lojaUrl) {
+      const filaGeo = novaFila('Geo');
+      new events.Rule(this, 'RegraGeo', {
+        eventBus: bus,
+        eventPattern: {
+          source: ['tem-quase-tudo.catalogo'],
+          detailType: ['ProdutoCriado', 'ProdutoAlterado', 'ProdutoEnriquecido', 'ProdutoRemovido'],
+        },
+        targets: [new targets.SqsQueue(filaGeo)],
+      });
+      const geoFn = fn('GeoFn', 'geo.js', 55);
+      liga(geoFn, ['TBL_PRODUTOS', 'TBL_CATEGORIAS']);
+      geoFn.addEnvironment('SITE_BUCKET', siteBucket.bucketName);
+      geoFn.addEnvironment('SITE_URL', lojaUrl);
+      siteBucket.grantReadWrite(geoFn);
+      geoFn.addEventSource(new SqsEventSource(filaGeo, { batchSize: 1, maxConcurrency: 2, reportBatchItemFailures: true }));
     }
 
     // ---------- API HTTP ----------
@@ -248,8 +287,11 @@ export class TemQuaseTudoStack extends cdk.Stack {
         sources: [
           s3deploy.Source.asset(WEB_DIST),
           s3deploy.Source.jsonData('config.json', { apiUrl: `${httpApi.apiEndpoint}/api` }),
+          s3deploy.Source.data('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${lojaUrl}/sitemap.xml\n`),
         ],
         destinationBucket: siteBucket,
+        // não apagar o que a GeoFn gera em runtime
+        exclude: ['p/*', 'sitemap.xml', 'llms.txt'],
         ...(cdn ? { distribution: cdn, distributionPaths: ['/*'] } : {}),
       });
       new cdk.CfnOutput(this, 'LojaUrl', { value: lojaUrl! });

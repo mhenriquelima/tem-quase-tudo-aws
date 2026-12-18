@@ -4,7 +4,8 @@ const { buscaSemantica } = require('../ai/busca');
 
 const CAMPOS_SEMANTICOS = ['nome', 'descricao', 'categoria_id'];
 
-async function avisarSeMudouTexto(produto, campos) {
+async function avisarAlteracao(produto, campos) {
+  await publicar('ProdutoAlterado', { produto_id: produto.id }, SOURCE_CATALOGO);
   if (CAMPOS_SEMANTICOS.some((c) => campos?.[c] !== undefined)) {
     await publicar('ProdutoAtualizado', { produto_id: produto.id }, SOURCE_CATALOGO);
   }
@@ -63,7 +64,7 @@ async function update(req, res, next) {
   try {
     const produtoAtualizado = await pModel.atualizar(req.params.id, req.body);
     if (!produtoAtualizado) return res.status(404).json({ erro: 'Produto não encontrado' });
-    await avisarSeMudouTexto(produtoAtualizado, req.body);
+    await avisarAlteracao(produtoAtualizado, req.body);
     res.json(produtoAtualizado);
   } catch (err) {
     next(err);
@@ -74,7 +75,7 @@ async function patch(req, res, next) {
   try {
     const produtoAtualizado = await pModel.atualizar(req.params.id, req.body);
     if (!produtoAtualizado) return res.status(404).json({ erro: 'Produto não encontrado' });
-    await avisarSeMudouTexto(produtoAtualizado, req.body);
+    await avisarAlteracao(produtoAtualizado, req.body);
     res.json(produtoAtualizado);
   } catch (err) {
     next(err);
@@ -85,6 +86,7 @@ async function destroy(req, res, next) {
   try {
     const removido = await pModel.remover(req.params.id);
     if (!removido) return res.status(404).json({ erro: 'Produto não encontrado' });
+    await publicar('ProdutoRemovido', { produto_id: Number(req.params.id) }, SOURCE_CATALOGO);
     res.status(204).send();
   } catch (err) {
     next(err);
