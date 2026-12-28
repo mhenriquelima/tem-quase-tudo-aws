@@ -7,6 +7,7 @@ import { NodejsFunction } from 'aws-cdk-lib/aws-lambda-nodejs';
 import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
 import * as apigw from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import * as iam from 'aws-cdk-lib/aws-iam';
 import * as events from 'aws-cdk-lib/aws-events';
 import * as targets from 'aws-cdk-lib/aws-events-targets';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
@@ -25,6 +26,8 @@ export interface TemQuaseTudoProps extends cdk.StackProps {
   seedDemo: boolean;
   frontend: 'cloudfront' | 's3' | 'externo';
   corsOrigemExterna?: string;
+  modeloTexto?: string;
+  modeloEmbedding?: string;
 }
 
 const API_DIR = path.join(__dirname, '../../api');
@@ -67,8 +70,9 @@ export class TemQuaseTudoStack extends cdk.Stack {
       { nome: 'usuario-index', pk: { name: 'usuario_id', type: NUM }, sk: { name: 'criado_em', type: STR } },
     ]);
     const contadores = tabela('Contadores', { name: 'nome', type: STR });
+    const conhecimento = tabela('Conhecimento', { name: 'id', type: STR });
 
-    const todasTabelas = { TBL_USUARIOS: usuarios, TBL_CATEGORIAS: categorias, TBL_PRODUTOS: produtos, TBL_CARRINHOS: carrinhos, TBL_PEDIDOS: pedidos, TBL_CONTADORES: contadores };
+    const todasTabelas = { TBL_USUARIOS: usuarios, TBL_CATEGORIAS: categorias, TBL_PRODUTOS: produtos, TBL_CARRINHOS: carrinhos, TBL_PEDIDOS: pedidos, TBL_CONTADORES: contadores, TBL_CONHECIMENTO: conhecimento };
 
     // ---------- Segredos ----------
     const jwtSecret = new secrets.Secret(this, 'JwtSecret', {
@@ -97,6 +101,7 @@ export class TemQuaseTudoStack extends cdk.Stack {
     };
     const filaPagamento = novaFila('Pagamento');
     const filaNotificacao = novaFila('Notificacao');
+    const filaEnriquecimento = novaFila('Enriquecimento');
 
     new events.Rule(this, 'RegraPedidoCriadoPagamento', {
       eventBus: bus,
@@ -110,6 +115,12 @@ export class TemQuaseTudoStack extends cdk.Stack {
         detailType: ['PedidoCriado', 'PagamentoAprovado', 'PedidoCancelado', 'PedidoStatusAtualizado'],
       },
       targets: [new targets.SqsQueue(filaNotificacao)],
+    });
+
+    new events.Rule(this, 'RegraProdutoEnriquecimento', {
+      eventBus: bus,
+      eventPattern: { source: ['tem-quase-tudo.catalogo'], detailType: ['ProdutoCriado', 'ProdutoAtualizado'] },
+      targets: [new targets.SqsQueue(filaEnriquecimento)],
     });
 
     // ---------- Lambdas ----------
@@ -129,6 +140,17 @@ export class TemQuaseTudoStack extends cdk.Stack {
     const pagamentoFn = fn('PagamentoFn', 'pagamento.js', 55);
     const notificacaoFn = fn('NotificacaoFn', 'notificacao.js', 30);
     const seedFn = fn('SeedFn', 'seed.js', 120);
+    const enriquecimentoFn = fn('EnriquecimentoFn', 'enriquecimento.js', 55);
+
+    const permissaoBedrock = new iam.PolicyStatement({
+      actions: ['bedrock:InvokeModel'],
+      resources: ['arn:aws:bedrock:*::foundation-model/*', `arn:aws:bedrock:*:${this.account}:inference-profile/*`],
+    });
+    for (const f of [enriquecimentoFn, apiFn]) {
+      f.addToRolePolicy(permissaoBedrock);
+      if (props.modeloTexto) f.addEnvironment('BEDROCK_MODELO_TEXTO', props.modeloTexto);
+      if (props.modeloEmbedding) f.addEnvironment('BEDROCK_MODELO_EMBEDDING', props.modeloEmbedding);
+    }
 
     const liga = (f: lambda.Function, chaves: (keyof typeof todasTabelas)[]) =>
       chaves.forEach((k) => {
@@ -138,9 +160,10 @@ export class TemQuaseTudoStack extends cdk.Stack {
 
     liga(apiFn, Object.keys(todasTabelas) as (keyof typeof todasTabelas)[]);
     liga(pagamentoFn, ['TBL_PEDIDOS']);
+    liga(enriquecimentoFn, ['TBL_PRODUTOS', 'TBL_CATEGORIAS']);
     liga(seedFn, ['TBL_USUARIOS', 'TBL_CATEGORIAS', 'TBL_PRODUTOS', 'TBL_CONTADORES']);
 
-    for (const f of [apiFn, pagamentoFn]) {
+    for (const f of [apiFn, pagamentoFn, enriquecimentoFn]) {
       f.addEnvironment('BUS_NAME', bus.eventBusName);
       bus.grantPutEventsTo(f);
     }
@@ -156,6 +179,9 @@ export class TemQuaseTudoStack extends cdk.Stack {
 
     pagamentoFn.addEventSource(new SqsEventSource(filaPagamento, { batchSize: 5, reportBatchItemFailures: true }));
     notificacaoFn.addEventSource(new SqsEventSource(filaNotificacao, { batchSize: 5, reportBatchItemFailures: true }));
+    enriquecimentoFn.addEventSource(
+      new SqsEventSource(filaEnriquecimento, { batchSize: 1, maxConcurrency: 2, reportBatchItemFailures: true }),
+    );
 
     // ---------- Front: S3 privado + CloudFront (planos B: S3 website ou hospedagem externa) ----------
     let siteBucket: s3.Bucket | undefined;
@@ -187,15 +213,54 @@ export class TemQuaseTudoStack extends cdk.Stack {
         removalPolicy: cdk.RemovalPolicy.DESTROY,
         autoDeleteObjects: true,
       });
+      const origemSite = origins.S3BucketOrigin.withOriginAccessControl(siteBucket);
+      // páginas GEO mudam quando o catálogo muda: cache curto evita depender de invalidação
+      const cacheGeo = new cloudfront.CachePolicy(this, 'GeoCache', {
+        defaultTtl: cdk.Duration.minutes(5),
+        minTtl: cdk.Duration.seconds(0),
+        maxTtl: cdk.Duration.hours(1),
+        enableAcceptEncodingGzip: true,
+        enableAcceptEncodingBrotli: true,
+      });
+      const comportamentoGeo = {
+        origin: origemSite,
+        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        cachePolicy: cacheGeo,
+      };
       cdn = new cloudfront.Distribution(this, 'Cdn', {
         defaultRootObject: 'index.html',
         defaultBehavior: {
-          origin: origins.S3BucketOrigin.withOriginAccessControl(siteBucket),
+          origin: origemSite,
           viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+        },
+        additionalBehaviors: {
+          '/p/*': comportamentoGeo,
+          '/sitemap.xml': comportamentoGeo,
+          '/llms.txt': comportamentoGeo,
+          '/robots.txt': comportamentoGeo,
         },
       });
       lojaUrl = `https://${cdn.distributionDomainName}`;
       origens.push(lojaUrl);
+    }
+
+    // ---------- GEO: páginas de produto estáticas para agentes de IA ----------
+    if (siteBucket && lojaUrl) {
+      const filaGeo = novaFila('Geo');
+      new events.Rule(this, 'RegraGeo', {
+        eventBus: bus,
+        eventPattern: {
+          source: ['tem-quase-tudo.catalogo'],
+          detailType: ['ProdutoCriado', 'ProdutoAlterado', 'ProdutoEnriquecido', 'ProdutoRemovido'],
+        },
+        targets: [new targets.SqsQueue(filaGeo)],
+      });
+      const geoFn = fn('GeoFn', 'geo.js', 55);
+      liga(geoFn, ['TBL_PRODUTOS', 'TBL_CATEGORIAS']);
+      geoFn.addEnvironment('SITE_BUCKET', siteBucket.bucketName);
+      geoFn.addEnvironment('SITE_URL', lojaUrl);
+      siteBucket.grantReadWrite(geoFn);
+      geoFn.addEventSource(new SqsEventSource(filaGeo, { batchSize: 1, maxConcurrency: 2, reportBatchItemFailures: true }));
     }
 
     // ---------- API HTTP ----------
@@ -213,13 +278,20 @@ export class TemQuaseTudoStack extends cdk.Stack {
     });
     apiFn.addEnvironment('CORS_ORIGIN', origens.join(','));
 
+    // assistente e busca chamam o Bedrock (custo por requisição): limita a taxa para evitar abuso
+    const estagio = httpApi.defaultStage?.node.defaultChild as apigw.CfnStage;
+    estagio.defaultRouteSettings = { throttlingRateLimit: 10, throttlingBurstLimit: 20 };
+
     if (siteBucket) {
       new s3deploy.BucketDeployment(this, 'DeploySite', {
         sources: [
           s3deploy.Source.asset(WEB_DIST),
           s3deploy.Source.jsonData('config.json', { apiUrl: `${httpApi.apiEndpoint}/api` }),
+          s3deploy.Source.data('robots.txt', `User-agent: *\nAllow: /\n\nSitemap: ${lojaUrl}/sitemap.xml\n`),
         ],
         destinationBucket: siteBucket,
+        // não apagar o que a GeoFn gera em runtime
+        exclude: ['p/*', 'sitemap.xml', 'llms.txt'],
         ...(cdn ? { distribution: cdn, distributionPaths: ['/*'] } : {}),
       });
       new cdk.CfnOutput(this, 'LojaUrl', { value: lojaUrl! });

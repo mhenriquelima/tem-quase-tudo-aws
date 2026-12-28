@@ -2,3 +2,6 @@ node_modules
 .env
 cdk.out
 dist
+
+# resultados gerados localmente pela avaliação (cole os números no relatório)
+avaliacao/resultados.*

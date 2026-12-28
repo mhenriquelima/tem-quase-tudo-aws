@@ -21,6 +21,8 @@ function normalizar(item) {
     estoque: item.estoque,
     categoria_id: item.categoria_id ?? null,
     criado_em: item.criado_em,
+    ia: item.ia ?? null,
+    ia_em: item.ia_em ?? null,
   };
 }
 
@@ -132,4 +134,28 @@ async function remover(id) {
   return Boolean(r.Attributes);
 }
 
-module.exports = { listarTodos, buscarPorId, criar, atualizar, remover };
+async function salvarEnriquecimento(id, { ia, embedding }) {
+  const chave = idValido(id);
+  if (!chave) return false;
+  try {
+    await doc.send(
+      new UpdateCommand({
+        TableName: T.produtos,
+        Key: { id: chave },
+        UpdateExpression: 'SET ia = :ia, embedding = :e, ia_em = :t',
+        ConditionExpression: 'attribute_exists(id)',
+        ExpressionAttributeValues: { ':ia': ia, ':e': embedding, ':t': new Date().toISOString() },
+      })
+    );
+    return true;
+  } catch (err) {
+    if (condicaoFalhou(err)) return false;
+    throw err;
+  }
+}
+
+async function listarComEmbedding() {
+  return scanTudo(T.produtos);
+}
+
+module.exports = { listarTodos, buscarPorId, criar, atualizar, remover, salvarEnriquecimento, listarComEmbedding, normalizar };

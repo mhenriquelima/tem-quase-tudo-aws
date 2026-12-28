@@ -77,6 +77,19 @@ export default function ProdutoDetalhe() {
 
           {produto.descricao && <p className="mt-5 leading-relaxed text-stone-600">{produto.descricao}</p>}
 
+          {produto.ia && (
+            <div className="mt-4 rounded-xl bg-orange-50 p-4 text-sm text-stone-700">
+              <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-brand-dark">Resumo gerado por IA</p>
+              <p>{produto.ia.descricao}</p>
+              {produto.ia.publico && <p className="mt-2"><strong>Para quem:</strong> {produto.ia.publico}</p>}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {produto.ia.tags?.map((t) => (
+                  <span key={t} className="rounded-full border border-orange-200 bg-white px-2.5 py-0.5 text-xs">{t}</span>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div className="mt-auto flex flex-wrap items-center gap-3 pt-8">
             <div className="flex items-center rounded-lg border border-stone-300 bg-white">
               <button

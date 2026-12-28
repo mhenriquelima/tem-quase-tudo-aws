@@ -37,6 +37,7 @@ A listagem de produtos usa Scan com filtro e paginacao em memoria, adequado para
 | POST | `/api/users/login` | Publico |
 | GET | `/api/users/me` | Bearer token |
 | GET | `/api/produtos` | Publico |
+| GET | `/api/produtos/busca-semantica?q=` | Publico |
 | GET | `/api/produtos/:id` | Publico |
 | POST | `/api/produtos` | Admin |
 | PUT | `/api/produtos/:id` | Admin |
@@ -119,6 +120,26 @@ Parametros de query (todos opcionais):
 | `categoria_id` | - | Filtra por categoria |
 
 A resposta traz `itens`, `pagina`, `limite`, `total` e `totalPaginas`.
+
+### Busca semantica
+
+**GET** `/api/produtos/busca-semantica?q=presente para quem gosta de cafe&limit=12&categoria_id=`
+
+Retorna `{ consulta, itens }`, com os produtos ordenados por similaridade (campo `score`). `q` aceita de 2 a 200 caracteres.
+
+### Reindexar catalogo (admin)
+
+**POST** `/api/ia/reindexar` gera os embeddings das politicas da loja e enfileira todos os produtos para enriquecimento. Responde `202`.
+
+## Assistente
+
+**POST** `/api/ia/assistente`
+
+```json
+{ "pergunta": "Como cancelo um pedido?", "historico": [{ "role": "user", "content": "..." }, { "role": "assistant", "content": "..." }] }
+```
+
+Retorna `{ resposta, fontes: [{ n, tipo, id, titulo, score, citada }] }`. `pergunta` aceita de 3 a 500 caracteres; `historico` e opcional (ultimas 6 mensagens).
 
 ## Categorias
 

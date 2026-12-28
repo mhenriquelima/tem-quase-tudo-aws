@@ -30,6 +30,7 @@ function checarValidacao(req, res, next) {
 }
 
 router.get('/', pController.index);
+router.get('/busca-semantica', pController.semantica);
 router.get('/:id', pController.show);
 router.post('/', autenticar, somenteAdmin, validarProduto, checarValidacao, pController.store);
 router.put('/:id', autenticar, somenteAdmin, validarProduto, checarValidacao, pController.update);
